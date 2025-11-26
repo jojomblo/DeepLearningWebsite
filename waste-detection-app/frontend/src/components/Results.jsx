@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
+
 import "./Results.css";
 
 const Results = ({ data }) => {
@@ -11,6 +12,8 @@ const Results = ({ data }) => {
   });
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const [isResizing, setIsResizing] = useState(false);
+  const [resizeCorner, setResizeCorner] = useState(null);
   const [currentFrame, setCurrentFrame] = useState(0);
   const canvasRef = useRef(null);
   const imageRef = useRef(null);
@@ -272,7 +275,7 @@ const Results = ({ data }) => {
     e.preventDefault();
 
     const now = Date.now();
-    if (targetType === "video" && now - lastUpdateRef.current < 16) return; 
+    if (targetType === "video" && now - lastUpdateRef.current < 16) return;
     lastUpdateRef.current = now;
 
     const { x, y } = unifiedPoint(e);
@@ -328,6 +331,22 @@ const Results = ({ data }) => {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  const handleDownloadImage = () => {
+    if (!annotated_image) return;
+    const link = document.createElement("a");
+    link.href = annotated_image;
+    link.download = "detection_result.png";
+    link.click();
+  };
+
+  const handleDownloadVideo = () => {
+    if (!videoUrl) return;
+    const link = document.createElement("a");
+    link.href = videoUrl;
+    link.download = "detection_result_video.mp4";
+    link.click();
+  };
+
   if (!data) {
     return null;
   }
@@ -348,6 +367,126 @@ const Results = ({ data }) => {
     (detections_per_frame
       ? detections_per_frame.flatMap((f) => f.detections)
       : []);
+  const handleResizeDown = (e, corner, targetType) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsResizing(true);
+    setResizeCorner(corner);
+  };
+
+  const handleResizeMove = (e, targetType) => {
+    if (!isResizing) return;
+
+    const { x, y } = unifiedPoint(e);
+
+    let canvasEl =
+      targetType === "image" ? canvasRef.current : videoCanvasRef.current;
+
+    const rect = canvasEl.getBoundingClientRect();
+    const displayW = rect.width;
+    const displayH = rect.height;
+
+    const pixelRegion = getPixelRegion(displayW, displayH);
+
+    // Hitung posisi pointer
+    const localX = x - rect.left;
+    const localY = y - rect.top;
+
+    let newX = pixelRegion.x;
+    let newY = pixelRegion.y;
+    let newW = pixelRegion.width;
+    let newH = pixelRegion.height;
+
+    if (resizeCorner === "top-left") {
+      newW = pixelRegion.width + (pixelRegion.x - localX);
+      newH = pixelRegion.height + (pixelRegion.y - localY);
+      newX = localX;
+      newY = localY;
+    } else if (resizeCorner === "top-right") {
+      newW = localX - pixelRegion.x;
+      newH = pixelRegion.height + (pixelRegion.y - localY);
+      newY = localY;
+    } else if (resizeCorner === "bottom-left") {
+      newW = pixelRegion.width + (pixelRegion.x - localX);
+      newH = localY - pixelRegion.y;
+      newX = localX;
+    } else if (resizeCorner === "bottom-right") {
+      newW = localX - pixelRegion.x;
+      newH = localY - pixelRegion.y;
+    }
+
+    newW = Math.max(50, Math.min(newW, displayW - newX));
+    newH = Math.max(50, Math.min(newH, displayH - newY));
+
+    setRegionNorm({
+      x: newX / displayW,
+      y: newY / displayH,
+      w: newW / displayW,
+      h: newH / displayH,
+    });
+  };
+
+  const handleResizeUp = () => {
+    setIsDragging(false);
+    setIsResizing(false);
+    setResizeCorner(null);
+  };
+
+  const classCounts = {};
+  allDetections.forEach((det) => {
+    const label = det.label || "unknown";
+    classCounts[label] = (classCounts[label] || 0) + 1;
+  });
+
+ 
+  const exportJSON = () => {
+    const exportData = {
+      model: model_used,
+      total: allDetections.length,
+      detections: allDetections,
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "detections.json";
+    a.click();
+
+    URL.revokeObjectURL(url);
+  };
+
+  // === EXPORT CSV ===
+  const exportCSV = () => {
+    const headers = ["label", "confidence", "x1", "y1", "x2", "y2", "frame"];
+    const rows = allDetections.map((det) => {
+      const [x1, y1, x2, y2] = det.bbox;
+      return [
+        det.label,
+        det.confidence,
+        x1,
+        y1,
+        x2,
+        y2,
+        det.frame ?? "-", 
+      ].join(",");
+    });
+
+    const csvContent = [headers.join(","), ...rows].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "detections.csv";
+    a.click();
+
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="results-container">
@@ -421,6 +560,71 @@ const Results = ({ data }) => {
                   pointerEvents: "none",
                 }}
               />
+              <div style={{ marginTop: "10px" }}>
+                {isVideoResult ? (
+                  <button
+                    onClick={handleDownloadVideo}
+                    style={{
+                      padding: "8px 16px",
+                      background: "#FFD700",
+                      border: "none",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                      fontWeight: "bold",
+                      marginBottom: "15px",
+                    }}
+                  >
+                    ⬇ Download Video
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleDownloadImage}
+                    style={{
+                      padding: "8px 16px",
+                      background: "#FFD700",
+                      border: "none",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                      fontWeight: "bold",
+                      marginBottom: "15px",
+                    }}
+                  >
+                    ⬇ Download Image
+                  </button>
+                )}
+              </div>
+              <div style={{ marginTop: "10px", display: "flex", gap: "10px" }}>
+                <button
+                  onClick={exportJSON}
+                  style={{
+                    padding: "8px 16px",
+                    background: "#4caf50",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "6px",
+                    cursor: "pointer",
+                    fontWeight: "bold",
+                  }}
+                >
+                  ⬇ Export JSON
+                </button>
+
+                <button
+                  onClick={exportCSV}
+                  style={{
+                    padding: "8px 16px",
+                    background: "#2196f3",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "6px",
+                    cursor: "pointer",
+                    fontWeight: "bold",
+                  }}
+                >
+                  ⬇ Export CSV
+                </button>
+              </div>
+
               {(() => {
                 if (!canvasRef.current) return null;
                 const rect = canvasRef.current.getBoundingClientRect();
@@ -438,20 +642,88 @@ const Results = ({ data }) => {
                       left: `${pixelRegion.x}px`,
                       width: `${pixelRegion.width}px`,
                       height: `${pixelRegion.height}px`,
-                      cursor: isDragging ? "grabbing" : "grab",
+                      cursor: isResizing
+                        ? "nwse-resize"
+                        : isDragging
+                        ? "grabbing"
+                        : "grab",
                       pointerEvents: "auto",
                       zIndex: 10,
                       touchAction: "none",
                       userSelect: "none",
                     }}
                     onMouseDown={(e) => handlePointerDown(e, "image")}
-                    onMouseMove={(e) => handlePointerMove(e, "image")}
-                    onMouseUp={handlePointerUp}
-                    onMouseLeave={handlePointerUp}
+                    onMouseMove={(e) => {
+                      if (isDragging) handlePointerMove(e, "image");
+                      if (isResizing) handleResizeMove(e, "image");
+                    }}
+                    onMouseUp={handleResizeUp}
+                    onMouseLeave={handleResizeUp}
                     onTouchStart={(e) => handlePointerDown(e, "image")}
-                    onTouchMove={(e) => handlePointerMove(e, "image")}
-                    onTouchEnd={handlePointerUp}
-                  />
+                    onTouchMove={(e) => {
+                      if (isDragging) handlePointerMove(e, "image");
+                      if (isResizing) handleResizeMove(e, "image");
+                    }}
+                    onTouchEnd={handleResizeUp}
+                  >
+                    {/* ==== RESIZE HANDLES ==== */}
+
+                    <div
+                      className="resize-handle top-left"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-left", "image");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-left", "image");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle top-right"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-right", "image");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-right", "image");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle bottom-left"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-left", "image");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-left", "image");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle bottom-right"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-right", "image");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-right", "image");
+                      }}
+                    />
+                  </div>
                 );
               })()}
             </div>
@@ -529,13 +801,77 @@ const Results = ({ data }) => {
                       userSelect: "none",
                     }}
                     onMouseDown={(e) => handlePointerDown(e, "video")}
-                    onMouseMove={(e) => handlePointerMove(e, "video")}
-                    onMouseUp={handlePointerUp}
-                    onMouseLeave={handlePointerUp}
+                    onMouseMove={(e) => {
+                      if (isDragging) handlePointerMove(e, "video");
+                      if (isResizing) handleResizeMove(e, "video");
+                    }}
+                    onMouseUp={handleResizeUp}
+                    onMouseLeave={handleResizeUp}
                     onTouchStart={(e) => handlePointerDown(e, "video")}
-                    onTouchMove={(e) => handlePointerMove(e, "video")}
-                    onTouchEnd={handlePointerUp}
-                  />
+                    onTouchMove={(e) => {
+                      if (isDragging) handlePointerMove(e, "video");
+                      if (isResizing) handleResizeMove(e, "video");
+                    }}
+                    onTouchEnd={handleResizeUp}
+                  >
+                    {/* ==== RESIZE HANDLES ==== */}
+
+                    <div
+                      className="resize-handle top-left"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-left", "video");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-left", "video");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle top-right"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-right", "video");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "top-right", "video");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle bottom-left"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-left", "video");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-left", "video");
+                      }}
+                    />
+
+                    <div
+                      className="resize-handle bottom-right"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-right", "video");
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleResizeDown(e, "bottom-right", "video");
+                      }}
+                    />
+                  </div>
                 );
               })()}
             </div>
@@ -560,6 +896,23 @@ const Results = ({ data }) => {
             <p>Loading video...</p>
           </div>
         )}
+        {/* === CLASS COUNTING DASHBOARD === */}
+        <div className="class-summary">
+          <h4>📊 Class Summary</h4>
+
+          <div className="class-grid">
+            {Object.keys(classCounts).length === 0 ? (
+              <p>No class data</p>
+            ) : (
+              Object.entries(classCounts).map(([label, count]) => (
+                <div key={label} className="class-card">
+                  <span className="class-name">{label}</span>
+                  <span className="class-count">{count}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
 
         {allDetections && allDetections.length > 0 ? (
           <div className="detections-list">

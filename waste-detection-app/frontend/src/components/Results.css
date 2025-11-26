@@ -30,6 +30,77 @@
   line-height: 1.1;
 }
 
+.resize-handle {
+  width: 14px;
+  height: 14px;
+  background: #ffd700;
+  border: 2px solid #000;
+  position: absolute;
+  z-index: 20;
+  cursor: pointer;
+}
+
+.resize-handle.top-left {
+  top: -7px;
+  left: -7px;
+  cursor: nwse-resize;
+}
+
+.class-summary {
+  margin-top: 20px;
+  padding: 15px;
+  border-radius: 10px;
+  background: rgba(255, 215, 0, 0.15);
+  border-left: 4px solid #ffd700;
+}
+
+.class-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.class-card {
+  background: white;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #eee;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.06);
+}
+
+.class-name {
+  font-weight: bold;
+  color: #444;
+}
+
+.class-count {
+  font-size: 20px;
+  font-weight: bold;
+  color: #d4a000;
+}
+
+.resize-handle.top-right {
+  top: -7px;
+  right: -7px;
+  cursor: nesw-resize;
+}
+
+.resize-handle.bottom-left {
+  bottom: -7px;
+  left: -7px;
+  cursor: nesw-resize;
+}
+
+.resize-handle.bottom-right {
+  bottom: -7px;
+  right: -7px;
+  cursor: nwse-resize;
+}
+
 .results-info p {
   font-size: clamp(0.95rem, 1.8vw, 1.1rem);
   color: #555;
